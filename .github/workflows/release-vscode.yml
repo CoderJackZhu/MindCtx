@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -30,12 +32,13 @@ jobs:
         id: tag
         run: echo "version=${GITHUB_REF#refs/tags/vscode-v}" >> $GITHUB_OUTPUT
 
-      - name: Publish to VS Code Marketplace
+      - name: Verify tag matches package version
         run: |
-          cd packages/vscode
-          npx @vscode/vsce publish --no-dependencies
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          PKG_VERSION=$(jq -r .version packages/vscode/package.json)
+          if [ "$PKG_VERSION" != "${{ steps.tag.outputs.version }}" ]; then
+            echo "::error::Tag version ${{ steps.tag.outputs.version }} does not match packages/vscode/package.json version $PKG_VERSION"
+            exit 1
+          fi
 
       - name: Package VSIX
         run: |
@@ -43,9 +46,20 @@ jobs:
           npx @vscode/vsce package --no-dependencies
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           name: "VS Code Extension v${{ steps.tag.outputs.version }}"
           files: packages/vscode/*.vsix
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish to VS Code Marketplace
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::notice::VSCE_PAT secret is not configured; skipping VS Code Marketplace publish."
+            exit 0
+          fi
+          cd packages/vscode
+          npx @vscode/vsce publish --no-dependencies
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}

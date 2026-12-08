@@ -1,4 +1,4 @@
-import { Plugin, TFile, TAbstractFile, Notice, Menu } from 'obsidian';
+import { Plugin, TFile, TAbstractFile, Notice, Menu, normalizePath } from 'obsidian';
 import {
   parse,
   importOPML,
@@ -261,7 +261,7 @@ export default class MindCtxPlugin extends Plugin {
         return v instanceof MindCtxView && v.file?.path === file.path;
       });
     if (existing) {
-      this.app.workspace.setActiveLeaf(existing, { focus: true });
+      await this.app.workspace.revealLeaf(existing);
       if (view) (existing.view as MindCtxView).switchView(view);
       return;
     }
@@ -283,8 +283,13 @@ export default class MindCtxPlugin extends Plugin {
 
   async saveExportFile(content: string, defaultName: string, sourceFile: TFile) {
     const folder = sourceFile.parent?.path || '';
-    const exportPath = folder ? `${folder}/${defaultName}` : defaultName;
-    await this.app.vault.adapter.write(exportPath, content);
+    const exportPath = normalizePath(folder ? `${folder}/${defaultName}` : defaultName);
+    const existing = this.app.vault.getAbstractFileByPath(exportPath);
+    if (existing instanceof TFile) {
+      await this.app.vault.modify(existing, content);
+    } else {
+      await this.app.vault.create(exportPath, content);
+    }
     new Notice(`已导出: ${exportPath}`);
   }
 
